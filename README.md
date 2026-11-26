@@ -126,7 +126,14 @@ controllare la grafica senza toccare il desktop.
 stickcopy.exe --probe G      # topologia PnP: disco, volume, nodo USB (non tocca nulla)
 stickcopy.exe --eject-cm G   # solo la strada PnP
 stickcopy.exe --eject G      # espulsione completa con verifica
+stickcopy.exe --eject-all E,F,G,H,I,J,K   # lotto in parallelo, con i tempi
 ```
+
+Ogni espulsione scrive una riga in `%APPDATA%\StickCopy\eject.log` con il tempo di
+ogni tappa (controllo, topologia PnP, `CM_Request_Device_Eject`, eventuale ripiego
+sul media, verifica). Con `--eject-all` i tempi delle sette chiavette si confrontano
+direttamente: se la voce «topologia» pesa su più righe, l'enumerazione è stata
+ripetuta invece di essere presa dalla mappa condivisa.
 
 ## Debug
 
