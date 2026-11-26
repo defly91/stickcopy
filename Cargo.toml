@@ -10,6 +10,10 @@ keywords = ["usb", "flash-drive", "windows", "egui", "clone"]
 categories = ["gui", "command-line-utilities"]
 readme = "README.md"
 
+[features]
+# dati finti per generare gli screenshot in docs/ (vedi README)
+demo = []
+
 [dependencies]
 anyhow = "1.0.105"
 eframe = "0.37.0"

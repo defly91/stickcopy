@@ -98,6 +98,8 @@ pub struct App {
     show_help: bool,
     frames: u32,
     dnd_hover: bool,
+    #[cfg(feature = "demo")]
+    demo: bool,
 }
 
 impl App {
@@ -144,10 +146,147 @@ impl App {
             show_help: false,
             frames: 0,
             dnd_hover: false,
+            #[cfg(feature = "demo")]
+            demo: false,
         };
         app.engine.max_parallel = app.max_parallel;
         app.rebuild_plan();
+        #[cfg(feature = "demo")]
+        {
+            app.demo = std::env::var("STICKCOPY_DEMO").is_ok();
+            if app.demo {
+                app.demo_seed();
+            }
+        }
         app
+    }
+
+    /// True solo con `--features demo` e `STICKCOPY_DEMO` impostata.
+    fn demo_on(&self) -> bool {
+        #[cfg(feature = "demo")]
+        {
+            self.demo
+        }
+        #[cfg(not(feature = "demo"))]
+        {
+            false
+        }
+    }
+
+    /// Chiavette e sorgente finte, per gli screenshot della documentazione.
+    #[cfg(feature = "demo")]
+    fn demo_seed(&mut self) {
+        use crate::plan::PlanEntry;
+
+        let mk = |drive: char, label: &str, serial: u32, verify: Verify, n: usize| Stick {
+            info: VolumeInfo {
+                drive,
+                label: label.into(),
+                fs: "exFAT".into(),
+                serial,
+                total: 32 * 1024 * 1024 * 1024,
+                free: 31 * 1024 * 1024 * 1024,
+                verify,
+                files: (0..n)
+                    .map(|i| volumes::StickFile {
+                        name: format!("vecchio_{i}.pdf"),
+                        size: 1000,
+                        is_dir: false,
+                    })
+                    .collect(),
+                file_count: n,
+                used_bytes: (n as u64) * 1000,
+            },
+            phase: Phase::Idle,
+            done: 0,
+            file: String::new(),
+        };
+
+        let mut v = vec![
+            mk('E', "FORNITORE-01", 11, Verify::SameAsPlan, 6),
+            mk('F', "FORNITORE-02", 12, Verify::SameAsPlan, 6),
+            mk('G', "FORNITORE-03", 13, Verify::SameAsPlan, 6),
+            mk('H', "FORNITORE-04", 14, Verify::Empty, 0),
+            mk('I', "FORNITORE-05", 15, Verify::Empty, 0),
+            mk('J', "PENNA-MIA", 16, Verify::Other, 4),
+            mk('K', "FORNITORE-07", 17, Verify::Empty, 0),
+        ];
+        for s in v.iter_mut().take(3) {
+            s.phase = Phase::Done;
+            s.done = 300 * 1024 * 1024;
+        }
+        v[3].phase = Phase::Copying;
+        v[3].done = 192 * 1024 * 1024;
+        v[3].file = "Manuale_martinetto.pdf".into();
+        v[5].phase = Phase::Idle;
+
+        self.sticks = v;
+        self.plan_gen += 1; // il piano calcolato in background non deve sovrascrivere
+        self.plan_busy = false;
+        self.plan = Plan {
+            entries: [
+                ("Manuale_uso.pdf", 61),
+                ("Manuale_manutenzione.pdf", 74),
+                ("Garanzia_2026.pdf", 12),
+                ("Schede_tecniche/fresatrice.pdf", 88),
+                ("Schede_tecniche/tornio.pdf", 65),
+            ]
+            .iter()
+            .map(|(rel, mb)| PlanEntry {
+                rel: rel.to_string(),
+                src: PathBuf::from(format!("C:/Documenti/Manuali/{rel}")),
+                size: mb * 1024 * 1024,
+                mtime: 1_700_000_000,
+            })
+            .collect(),
+            warnings: vec![],
+            total_bytes: 300 * 1024 * 1024,
+        };
+        if let Ok(mut g) = self.plan_shared.write() {
+            *g = (self.plan_gen, self.plan.clone());
+        }
+        self.session_name = "manuali tornio".into();
+        self.store.presets = vec![
+            Preset {
+                name: "manuali tornio".into(),
+                items: vec![],
+            },
+            Preset {
+                name: "garanzie 2026".into(),
+                items: vec![],
+            },
+        ];
+
+        // sorgente vera su disco: cosi' la UI distingue file e cartelle
+        let base = std::env::temp_dir().join("stickcopy-demo");
+        for rel in [
+            "Manuale_uso.pdf",
+            "Manuale_manutenzione.pdf",
+            "Garanzia_2026.pdf",
+            "Schede_tecniche/fresatrice.pdf",
+            "Schede_tecniche/tornio.pdf",
+        ] {
+            let p = base.join(rel);
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&p, b"demo");
+        }
+        self.items = vec![
+            base.join("Manuale_uso.pdf"),
+            base.join("Manuale_manutenzione.pdf"),
+            base.join("Schede_tecniche"),
+        ];
+        self.auto_mode = true;
+        self.admin = true;
+        self.max_parallel = 7;
+        self.engine.max_parallel = 7;
+        if std::env::var("STICKCOPY_DEMO").as_deref() == Ok("help") {
+            self.show_help = true;
+        } else {
+            self.toast(Level::Ok, "G: completata ed espulsa".into());
+            self.toast(Level::Info, "Auto-mode attivo: inserisci le chiavette".into());
+        }
     }
 
     // ------------------------------------------------------------- logica
@@ -193,9 +332,12 @@ impl App {
     }
 
     fn tick(&mut self, ctx: &egui::Context) {
-        // 1. volumi
+        // 1. volumi (in demo la lista e' finta e congelata)
+        let demo = self.demo_on();
         while let Ok(vols) = self.vol_rx.try_recv() {
-            self.merge_volumes(vols);
+            if !demo {
+                self.merge_volumes(vols);
+            }
         }
 
         // 2. piano pronto
@@ -297,7 +439,7 @@ impl App {
         }
 
         // 6. auto-mode: accoda ogni chiavetta vuota appena appare
-        if self.auto_mode && !self.auto_pause && !self.plan.is_empty() {
+        if self.auto_mode && !self.auto_pause && !self.plan.is_empty() && !demo {
             let ready: Vec<char> = self
                 .sticks
                 .iter()
@@ -328,7 +470,7 @@ impl App {
         }
 
         // 7. avvio dei lavori in coda
-        while self.engine.running_count() < self.max_parallel {
+        while self.engine.running_count() < self.max_parallel && !demo {
             let Some(drive) = self.queue.pop_front() else { break };
             let ok = self.sticks.iter().any(|s| s.info.drive == drive);
             if !ok || self.engine.is_running(drive) {
@@ -729,7 +871,7 @@ impl App {
                         .sum();
                     ui.label(
                         RichText::new(format!(
-                            "{} scritti · piano {}",
+                            "{} scritti · piano {} per chiavetta",
                             human(written),
                             human(self.plan.total_bytes)
                         ))
@@ -931,10 +1073,14 @@ impl App {
                                             .strong(),
                                         );
                                         if is_dir {
-                                            ui.label(
-                                                RichText::new(item.display().to_string())
-                                                    .size(10.5)
-                                                    .color(DIM),
+                                            // i percorsi lunghi non devono andare a capo
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(item.display().to_string())
+                                                        .size(10.5)
+                                                        .color(DIM),
+                                                )
+                                                .truncate(),
                                             );
                                         }
                                     });
@@ -1169,6 +1315,7 @@ impl App {
                 .collapsible(false)
                 .resizable(true)
                 .default_width(460.0)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
                 .open(&mut open)
                 .show(ctx, |ui| {
                     for (t, d) in [

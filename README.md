@@ -6,6 +6,8 @@
 App desktop Windows (Rust + egui) per clonare una selezione di file su molte chiavette
 USB, con auto-mode: inserisci la chiavetta vuota → copia → espulsione automatica.
 
+![Interfaccia di StickCopy](docs/stickcopy.png)
+
 Scarica `StickCopy.exe` dalla pagina **Releases** (nessuna installazione, nessun runtime
 da aggiungere) oppure compilalo come qui sotto.
 
@@ -101,6 +103,23 @@ Per spostarlo altrove basta copiare l'exe: non ha dipendenze, non installa nulla
 `%APPDATA%\StickCopy\store.json`: preset, ultima selezione, nome sessione,
 numero di copie in parallelo (default 7, quante le porte del dongle), auto-mode.
 
+## Rigenerare gli screenshot
+
+Le immagini in `docs/` sono generate dall'app stessa, con dati finti, dalla feature
+opzionale `demo` (non entra nel binario di release):
+
+```powershell
+cargo build --release --features demo
+$env:STICKCOPY_DEMO="1"; $env:STICKCOPY_SHOT="docs/stickcopy.png"
+target/release\stickcopy.exe
+
+$env:STICKCOPY_DEMO="help"; $env:STICKCOPY_SHOT="docs/stickcopy-help.png"
+target/release\stickcopy.exe
+```
+
+`STICKCOPY_SHOT` fa salvare uno screenshot della finestra e chiude: utile anche per
+controllare la grafica senza toccare il desktop.
+
 ## Diagnostica da riga di comando (build debug)
 
 ```powershell
@@ -111,8 +130,6 @@ stickcopy.exe --eject G      # espulsione completa con verifica
 
 ## Debug
 
-- `STICKCOPY_SHOT=C:\percorso\shot.png` — salva uno screenshot della finestra e chiude
-  (usato per verificare la grafica senza toccare il desktop).
 
 ## Licenza
 
