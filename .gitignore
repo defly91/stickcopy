@@ -1,0 +1,22 @@
+# build
+/target/
+**/*.rs.bk
+
+# configurazione locale (contiene percorsi assoluti della mia macchina)
+/.cargo/
+
+# binari: le build vanno su Releases, non nel repo
+*.exe
+*.pdb
+*.msi
+
+# file di sistema / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# log dell'app
+format.log
